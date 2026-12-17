@@ -6,14 +6,36 @@ on:
   pull_request:
     branches: [ master ]
 
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
 jobs:
+  # Job id "build" is a required status-check context in the "Main" ruleset - do not rename.
   build:
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
     - name: Checkout code
-      uses: actions/checkout@master
-    - name: Checking PHP syntax error
-      uses: overtrue/phplint@master
+      uses: actions/checkout@v7
       with:
-        path: .
-        options: --exclude=*.log
+        persist-credentials: false
+    - name: Checking PHP syntax error
+      run: |
+        set -euo pipefail
+        list=$(mktemp)
+        find . -name '*.php' -not -path './.git/*' -print0 > "$list"
+        mapfile -d '' files < "$list"
+        rm -f "$list"
+        if [ "${#files[@]}" -eq 0 ]; then
+          echo "No PHP files found to lint" >&2
+          exit 1
+        fi
+        failed=0
+        for f in "${files[@]}"; do
+          php -l "$f" || failed=1
+        done
+        exit "$failed"
